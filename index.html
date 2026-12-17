@@ -401,6 +401,13 @@ b.pos{color:var(--good)} b.neg{color:var(--bad)}
 .corr:empty{display:none}
 .ttab td{padding:3px 2px}
 .cpt th.rh{font-size:11px;color:var(--muted)}
+.rowt{margin:4px 0 2px}
+.rowt th.ch-twm{color:var(--twm)}.rowt th.ch-fet{color:var(--fet)}.rowt th.ch-cht{color:var(--cht)}
+.rowt th{font-size:14px;padding:4px 2px}
+.rowt td.rh{width:58px;font-size:14px;color:var(--ink)}.rowt td.rh small{font-size:10px;color:var(--muted)}
+.rowt .tin{font-size:16px;height:40px}
+.rowt td.cpx{text-align:center;color:var(--muted);opacity:.5;vertical-align:middle}
+#rowForm .btn{margin-top:10px;width:100%}
 .cpt th.ch-twm{color:var(--twm)}.cpt th.ch-fet{color:var(--fet)}.cpt th.ch-cht{color:var(--cht)}
 .cpt td.rh{width:62px;vertical-align:top;padding-top:6px;line-height:1.1;text-align:left}
 .cpt td.rh b{font-size:15px}.cpt td.rh small{font-size:10px;color:var(--muted);margin-left:1px}
@@ -809,6 +816,7 @@ function startRound() {
   if (restartArm) disarmRestart();
   if (scope.lv === "weak" && !weakComm().length) { scope = { lv: 1, ca: "all" }; LS.set("cq_scope", scope); }
   clearTimeout(autoTimer);
+  if (mode === "row") return startRowRound();
   // orig：本輪 20 題；pending：待重考 {it, due}；step：已作答題數
   session = { scope: { ...scope }, orig: buildRound(scope), oi: 0, pending: [], step: 0, q: null, firstOk: 0, firstWrong: [], retryAsk: 0, retryOk: 0, retryCount: {}, cur: null, answered: false, modes: new Set(), times: [], speed: speedOn };
   $("#scopeTxt").textContent = scopeLabel(scope);
@@ -827,12 +835,14 @@ const progress = (extra) => { const s = session, left = (s.orig.length - s.oi) +
 const roundDone = () => session.oi >= session.orig.length && !session.pending.length;
 
 function renderModeSeg() {
-  $("#modeSeg").innerHTML = `<button data-m="choice" aria-pressed="${mode === "choice"}">四選一</button><button data-m="input" aria-pressed="${mode === "input"}">輸入數字</button><button data-m="speed" class="speed-btn" aria-pressed="${speedOn}">⏱ 計時</button>`;
+  $("#modeSeg").innerHTML = `<button data-m="choice" aria-pressed="${mode === "choice"}">四選一</button><button data-m="input" aria-pressed="${mode === "input"}">輸入數字</button><button data-m="row" aria-pressed="${mode === "row"}">整列</button>${mode === "row" ? "" : `<button data-m="speed" class="speed-btn" aria-pressed="${speedOn}">⏱ 計時</button>`}`;
 }
 $("#modeSeg").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b || b.dataset.m === mode) return;
   if (b.dataset.m === "speed") { speedOn = !speedOn; LS.set("cq_speed", speedOn); if (session) session.speed = session.speed || speedOn; renderModeSeg(); if (session && !session.answered) renderQuestion(true); return; }
+  const wasRow = mode === "row";
   mode = b.dataset.m; LS.set("cq_mode", mode); renderModeSeg();
+  if (wasRow || mode === "row") return startRound();   // 整列和單題的題目結構不同，切換時重新開一輪
   if (session && !session.answered) renderQuestion(true);
 });
 
@@ -1004,6 +1014,7 @@ function answer(value, chosenIdx) {
 }
 function goNext() {
   clearTimeout(autoTimer);
+  if (session && session.row) return rowNext();
   if (!session || !session.answered) return;
   session.step++;
   if (roundDone()) endRound(); else renderQuestion();
@@ -1013,6 +1024,99 @@ $("#nextBtn").addEventListener("click", goNext);
 ["touchstart", "wheel", "mousedown"].forEach((ev) => document.addEventListener(ev, (e) => {
   if (autoTimer && !e.target.closest("#nextBtn")) { clearTimeout(autoTimer); autoTimer = null; }
 }, { passive: true }));
+
+/* ---------- 整列模式：一題＝一個方案＋期數，三家（台｜遠｜中）× 新辦／攜碼／續約 ---------- */
+const ROW_ROUND = 6;
+const CP_CARS = ["twm", "fet", "cht"], CP_TYPES = [[1, "新辦", "AG"], [0, "攜碼", "NP"], [2, "續約", "RT"]];
+const rowCell = (id, name, per, t) => BYKEY[`${id}|${name}|${per}|${t}`] || null;
+function rowPool(sc) {
+  const items = sc.lv === "weak" ? weakComm() : sc.lv === "plan" ? ITEMS.filter((it) => it.p.name === sc.plan) : sc.lv === "all" ? ITEMS : ITEMS.filter((it) => it.lv === sc.lv && (sc.ca === "all" || it.c.id === sc.ca));
+  const m = new Map();
+  for (const it of items) { const k = `${it.p.name}|${it.per}`; if (!m.has(k)) m.set(k, { name: it.p.name, per: it.per }); }
+  return [...m.values()];
+}
+function startRowRound() {
+  const pool = shuffle(rowPool(scope));
+  const list = pool.slice(0, Math.min(ROW_ROUND, pool.length));
+  session = { row: true, scope: { ...scope }, list, firstN: list.length, i: 0, retried: new Set(), cells: 0, ok: 0, wrongRows: [], answered: false };
+  $("#scopeTxt").textContent = scopeLabel(scope);
+  show("#quiz");
+  renderRow();
+}
+function renderRow() {
+  const s = session, r = s.list[s.i];
+  s.answered = false;
+  renderModeSeg();
+  const retry = s.i >= s.firstN;
+  $("#qCount").textContent = `${Math.min(s.i + 1, s.list.length)} / ${s.list.length}${retry ? "・重考" : ""}`;
+  $("#progBar").style.width = `${(s.i / s.list.length) * 100}%`;
+  $("#qBody").innerHTML = `
+    <div class="qcard pop rowq">
+      <div class="row-between"><div class="carrier" style="--cc:var(--ink)">三家一起寫</div>${retry ? `<span class="tag retry">重考</span>` : ""}</div>
+      <div class="qplan">${esc(r.name)}</div>
+      <div class="qtags"><span class="tag">${r.per} 期</span></div>
+      <div class="qask">把這一列填完：每家的新辦、攜碼、續約</div>
+    </div>
+    <form id="rowForm" autocomplete="off">
+    <table class="vg ttab rowt"><thead><tr><th class="rh"></th>${CP_CARS.map((id) => `<th class="ch-${id}">${CA_SHORT[id]}</th>`).join("")}</tr></thead><tbody>
+    ${CP_TYPES.map(([t, tn, ab]) => `<tr><td class="rh">${tn}<small>${ab}</small></td>${CP_CARS.map((id) => {
+      const x = rowCell(id, r.name, r.per, t);
+      return x ? `<td>${tCell(x.ans, `lb-${id}`, `${CA_SHORT[id]} ${tn}`).replace('class="tin', `data-key="${esc(x.key)}" class="tin`)}<span class="corr"></span></td>` : `<td class="cpx">✕</td>`;
+    }).join("")}</tr>`).join("")}</tbody></table>
+    <div class="stack-key" style="margin-top:6px">✕＝沒有這個組合，不用填</div>
+    <button class="btn" type="submit" id="rowSubmit">送出批改</button>
+    </form>
+    <div id="reveal"></div>`;
+  $("#nextDock").classList.add("hidden");
+  window.scrollTo(0, 0);
+  const first = document.querySelector("#rowForm .tin"); if (first) first.focus({ preventScroll: true });
+  $("#rowForm").addEventListener("submit", (e) => { e.preventDefault(); if (!session.answered) gradeRow(); });
+  $("#rowForm").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.target.matches(".tin")) return;
+    e.preventDefault();
+    const ins = [...document.querySelectorAll("#rowForm .tin:not(:disabled)")], k = ins.indexOf(e.target);
+    if (k < ins.length - 1) ins[k + 1].focus(); else if (!session.answered) gradeRow();
+  });
+}
+function gradeRow() {
+  const s = session, r = s.list[s.i], retry = s.i >= s.firstN;
+  s.answered = true;
+  let ok = 0;
+  const ins = [...document.querySelectorAll("#rowForm .tin")];
+  for (const inp of ins) {
+    const v = inp.value.replace(/\D/g, ""), right = v !== "" && Number(v) === Number(inp.dataset.ans);
+    inp.disabled = true; inp.classList.add(right ? "ok" : "ng");
+    if (right) ok++; else inp.nextElementSibling.textContent = inp.dataset.ans;
+    if (!retry) {
+      const st = itemStat[inp.dataset.key] || [0, 0, 0];
+      st[0]++; if (right) st[1]++; st[2] = right ? 1 : 0; itemStat[inp.dataset.key] = st;
+    }
+  }
+  LS.set("cq_item", itemStat);
+  if (!retry) { s.cells += ins.length; s.ok += ok; if (ok < ins.length) s.wrongRows.push({ ...r, ok, n: ins.length }); }
+  if (ok < ins.length && !s.retried.has(`${r.name}|${r.per}`)) { s.retried.add(`${r.name}|${r.per}`); s.list.push(r); }
+  if (document.activeElement) document.activeElement.blur();
+  $("#rowSubmit").classList.add("hidden");
+  $("#reveal").innerHTML = `<div class="verdict ${ok === ins.length ? "ok" : "ng"}">${ok === ins.length ? "✓ 這一列全對！" : `答對 ${ok}／${ins.length} 格，紅色格子下面是正確答案`}</div>
+    ${ok < ins.length && !retry ? `<div class="hint" style="text-align:left;margin:0 2px 10px">這一列最後會再考一次</div>` : ""}`;
+  $("#progBar").style.width = `${((s.i + 1) / s.list.length) * 100}%`;
+  $("#nextBtn").textContent = s.i + 1 >= s.list.length ? "看結果" : "下一列";
+  $("#nextDock").classList.remove("hidden");
+}
+function rowNext() {
+  const s = session; if (!s.answered) return;
+  s.i++;
+  if (s.i < s.list.length) return renderRow();
+  const pct = s.cells ? Math.round((s.ok / s.cells) * 100) : 0;
+  $("#summaryBody").innerHTML = `
+    <div class="top"><div class="brand">本輪結果<small>${esc(scopeLabel(s.scope))}・整列</small></div></div>
+    <div class="card pop"><div class="summary-score num"><b>${s.ok}<span style="font-size:24px"> / ${s.cells}</span></b><div>第一次作答，答對 ${pct}% 的格子（${s.firstN} 列）</div></div>
+      <div class="prog-note">整列練習不計入過關；每一格的對錯會算進弱點複習</div></div>
+    <button class="btn" id="sAgain" style="margin-bottom:14px">再來一輪</button>
+    ${s.wrongRows.length ? `<div class="card"><p class="sec-title">這輪有錯的列（${s.wrongRows.length}）</p>${s.wrongRows.map((w) => `<div class="hrow"><div><b>${esc(w.name)}（${w.per}）</b><div class="hint" style="text-align:left;margin:0">答對 ${w.ok}／${w.n} 格</div></div></div>`).join("")}</div>` : `<div class="card empty"><b>🎉</b>每一列都全對！</div>`}`;
+  show("#summary");
+  $("#sAgain").onclick = startRound;
+}
 
 /* ---------- 結算、過關判定 ---------- */
 function endRound() {
@@ -1919,7 +2023,6 @@ let tHist = LS.get("cq_thist", []).filter((h) => h.key !== "plan-disc" && h.key 
 let tState = null, tCar = LS.get("cq_tcar", "all"), tReturn = "#notes";
 const T_PLAN = { "plan-gb": "傳輸量（5G GB 數）", "plan-off": "網外分鐘" };
 // 依方案總表（照使用者手繪版）：欄位 台｜遠｜中，每格由上到下 新辦／攜碼／續約
-const CP_CARS = ["twm", "fet", "cht"], CP_TYPES = [[1, "新辦", "AG"], [0, "攜碼", "NP"], [2, "續約", "RT"]];
 const cpPlans = () => [...new Set(ITEMS.map((it) => it.p.name))].sort((a, b) => priceOf(a) - priceOf(b));
 const tLabel = (key) => {
   if (T_PLAN[key]) return `資費・${T_PLAN[key]}`;
