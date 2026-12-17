@@ -400,6 +400,19 @@ b.pos{color:var(--good)} b.neg{color:var(--bad)}
 .corr{display:block;font-size:11px;font-weight:800;color:var(--bad);line-height:1.2}
 .corr:empty{display:none}
 .ttab td{padding:3px 2px}
+.cpt th.rh{font-size:11px;color:var(--muted)}
+.cpt th.ch-twm{color:var(--twm)}.cpt th.ch-fet{color:var(--fet)}.cpt th.ch-cht{color:var(--cht)}
+.cpt td.rh{width:62px;vertical-align:top;padding-top:6px;line-height:1.1;text-align:left}
+.cpt td.rh b{font-size:15px}.cpt td.rh small{font-size:10px;color:var(--muted);margin-left:1px}
+.cpt .cph{height:20px;white-space:nowrap;line-height:20px}
+.cpt td.rh .cph small{display:inline}
+.cpt .cpl{margin-top:4px}
+.cpt .cpl div{height:33px;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted)}
+.cpt .cpl i{font-style:normal;font-size:9px;opacity:.7;margin-right:2px}
+.cpt td.cm{vertical-align:top;padding-top:30px}
+.cpt .tl{min-height:33px}
+.cpt .tin{height:31px}
+.cpt .cpx{display:flex;align-items:center;justify-content:center;height:33px;color:var(--muted);opacity:.5;font-size:12px}
 .cmg .ln.ctx{color:var(--muted)!important;font-weight:500;opacity:.75}
 .today .task{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line)}
 .tck{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-weight:800;color:#fff;font-size:13px}
@@ -1905,8 +1918,12 @@ function scenReveal(it) {
 let tHist = LS.get("cq_thist", []).filter((h) => h.key !== "plan-disc" && h.key !== "plan-pre");
 let tState = null, tCar = LS.get("cq_tcar", "all"), tReturn = "#notes";
 const T_PLAN = { "plan-gb": "傳輸量（5G GB 數）", "plan-off": "網外分鐘" };
+// 依方案總表（照使用者手繪版）：欄位 台｜遠｜中，每格由上到下 新辦／攜碼／續約
+const CP_CARS = ["twm", "fet", "cht"], CP_TYPES = [[1, "新辦", "AG"], [0, "攜碼", "NP"], [2, "續約", "RT"]];
+const cpPlans = () => [...new Set(ITEMS.map((it) => it.p.name))].sort((a, b) => priceOf(a) - priceOf(b));
 const tLabel = (key) => {
   if (T_PLAN[key]) return `資費・${T_PLAN[key]}`;
+  if (key.startsWith("cplan-")) return `佣金・${key.slice(6)} 方案總表`;
   const [, lv, t] = key.split("-");
   return `佣金・${LEVEL_NAME[lv]}・${TYPES[t]}`;
 };
@@ -1918,7 +1935,16 @@ function tCell(ans, cls = "", label = "") {
 function renderTable() {
   const key = tState.key;
   let table = "";
-  if (T_PLAN[key]) {
+  if (key.startsWith("cplan-")) {
+    const n = `5G-${key.slice(6)}`;
+    const pers = PERIODS.filter((per) => CP_CARS.some((id) => CP_TYPES.some(([t]) => BYKEY[`${id}|${n}|${per}|${t}`])));
+    table = `<div class="stack-key">每格由上到下：新辦（AG）／攜碼（NP）／續約（RT）；✕＝沒有這個組合</div>
+      <table class="vg ttab cpt"><thead><tr><th class="rh">期數</th>${CP_CARS.map((id) => `<th class="ch-${id}">${CA_SHORT[id]}</th>`).join("")}</tr></thead><tbody>
+      ${pers.map((per) => `<tr><td class="rh"><div class="cph"><b>${per}</b><small>期</small></div><div class="cpl">${CP_TYPES.map(([, tn, ab]) => `<div>${tn}<i>${ab}</i></div>`).join("")}</div></td>${CP_CARS.map((id) => `<td class="cm">${CP_TYPES.map(([t, tn]) => {
+        const x = BYKEY[`${id}|${n}|${per}|${t}`];
+        return x ? `<div class="tl">${tCell(x.ans, `lb-${id}`, `${CA_SHORT[id]} ${n.replace("5G-", "")}（${per}）${tn}`)}<span class="corr"></span></div>` : `<div class="tl cpx">✕</div>`;
+      }).join("")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  } else if (T_PLAN[key]) {
     const fld = { "plan-gb": "gb", "plan-off": "off" }[key];
     const rows = [];
     if (fld === "gb" || fld === "off") {
@@ -1952,13 +1978,13 @@ function renderTable() {
         }).join("")}</td>`;
       }).join("")}</tr>`).join("")}</tbody></table>`;
   }
-  const isComm = !T_PLAN[key];
+  const isComm = key.startsWith("comm-");
   const best = tBest(key);
   $("#tBody").innerHTML = `
     <button class="back" id="tBack">‹ 返回</button>
     <div class="top"><div class="brand">整表默寫<small>${esc(tLabel(key))}${best != null ? `・最佳 ${best}%` : ""}</small></div></div>
     ${isComm ? `<div class="seg" style="margin-bottom:10px">${["all", ...CAR_ORDER].map((id) => `<button data-tcar="${id}" aria-pressed="${tCar === id}">${id === "all" ? "三家" : CA_SHORT[id]}</button>`).join("")}</div>` : ""}
-    <p class="hint" style="text-align:left;margin:0 0 10px">照講義同一張表的位置，把每一格填出來。剛開始可以先選單一電信，熟了再挑戰三家。</p>
+    <p class="hint" style="text-align:left;margin:0 0 10px">${key.startsWith("cplan-") ? "跟列印版同一張表：三家並排，每格把新辦、攜碼、續約填出來。" : "照講義同一張表的位置，把每一格填出來。剛開始可以先選單一電信，熟了再挑戰三家。"}</p>
     <div class="card" style="padding:10px 6px" id="tCard">${table}</div>
     <div id="tResult"></div>
     <div style="display:grid;gap:10px;margin-top:4px">
@@ -1976,7 +2002,7 @@ function gradeTable() {
     if (right) ok++; else inp.nextElementSibling.textContent = ans;
   }
   const pct = ins.length ? Math.round((ok / ins.length) * 100) : 0;
-  tHist.push({ at: Date.now(), key: tState.key, ok, n: ins.length, car: T_PLAN[tState.key] ? "all" : tCar });
+  tHist.push({ at: Date.now(), key: tState.key, ok, n: ins.length, car: tState.key.startsWith("comm-") ? tCar : "all" });
   LS.set("cq_thist", tHist);
   tState.graded = true;
   $("#tResult").innerHTML = `<div class="verdict ${pct === 100 ? "ok" : "ng"}">${pct === 100 ? "✓ 整張全對！" : `答對 ${ok}／${ins.length} 格（${pct}%）`}</div>
@@ -2002,6 +2028,8 @@ function tableChooser() {
   return `<details class="card tchoose"><summary>✍️ 整表默寫：把講義的表格整張填出來</summary>
     <p class="sec-title" style="margin-top:10px">資費（5G 攜碼）</p>
     <div class="calc-grid g2">${Object.entries(T_PLAN).map(([k, l]) => btn(k, l)).join("")}</div>
+    <p class="sec-title" style="margin-top:10px">佣金・依方案總表（台｜遠｜中）</p>
+    <div class="calc-grid g3">${cpPlans().map((n) => btn(`cplan-${n.replace("5G-", "")}`, n.replace("5G-", ""))).join("")}</div>
     ${[1, 2, 3].map((lv) => `<p class="sec-title" style="margin-top:10px">佣金・${LEVEL_NAME[lv]}</p><div class="calc-grid g3">${TYPES.map((tn, t) => btn(`comm-${lv}-${t}`, tn)).join("")}</div>`).join("")}
   </details>`;
 }
