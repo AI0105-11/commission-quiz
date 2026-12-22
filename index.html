@@ -629,6 +629,8 @@ function buildItems() {
    卡別只在「有加碼」的格子出現；沒有加碼的格子不管上哪張卡都一樣，所以不考卡別 */
 let XITEMS = [];
 const CALC_OF = (id) => (DATA.calc && DATA.calc.carriers || []).find((c) => c.id === id);
+// 卡別全部不顯示：含卡別的規則或備註拿掉，只說「限上 X 卡」的括號刪掉
+const noCard = (txt) => { const t = String(txt).replace(/（限上[^）]*卡）/g, ""); return /卡/.test(t) ? null : t; };
 function bonusOf(id, name, per, t) {   // t：0 攜碼、1 新辦
   const cp = CALC_OF(id); if (!cp) return null;
   const p = cp.plans.find((x) => x.name === name); if (!p || !p.card) return null;
@@ -646,7 +648,7 @@ function buildExtra() {
       for (const per of PERIODS) {
         if (!p.np || p.np[per] == null) continue;
         const b = bonusOf(id, p.name, per, 0);
-        XITEMS.push({ x: "bonus", key: `x|b|${id}|${p.name}|${per}`, c: carOf(id), p: { name: p.name }, per, ans: b ? b.amt : 0, card: b ? b.card : null, trap: [], lv: "extra", tag: "攜碼卡片加碼", ask: "攜碼卡片加碼多少？（沒有加碼填 0）" });
+        XITEMS.push({ x: "bonus", key: `x|b|${id}|${p.name}|${per}`, c: carOf(id), p: { name: p.name }, per, ans: b ? b.amt : 0, trap: [], lv: "extra", tag: "攜碼加碼", ask: "攜碼加碼多少？（沒有加碼填 0）" });
       }
     }
   }
@@ -664,23 +666,23 @@ function buildExtra() {
 function bonusLine(it) {   // 一般佣金題答完：這格有加碼才顯示卡別
   if (it.x || it.t === 2) return "";
   const b = bonusOf(it.c.id, it.p.name, it.per, it.t);
-  return b ? `<div class="xinfo">🎁 這格上 <b>${esc(b.card)}</b> 有加碼 <b class="bn">+${b.amt}</b></div>` : "";
+  return b ? `<div class="xinfo">🎁 這格有加碼 <b class="bn">+${b.amt}</b></div>` : "";
 }
 function xReveal(it) {
   const short = (id) => CA_SHORT[id] || id;
   if (it.x === "bonus") {
-    const head = it.ans ? `🎁 上 <b>${esc(it.card)}</b> 加碼 <b class="bn">+${it.ans}</b>` : "這格<b>沒有</b>卡片加碼（上哪張卡都一樣）";
+    const head = it.ans ? `🎁 這格加碼 <b class="bn">+${it.ans}</b>` : "這格<b>沒有</b>加碼";
     const rows = ["twm", "fet"].map((id) => {
       const cp = CALC_OF(id), p = cp && cp.plans.find((x) => x.name === it.p.name);
       if (!p || !p.np) return "";
       const cells = PERIODS.map((per) => {
         if (p.np[per] == null) return `<td class="na">—</td>`;
         const b = bonusOf(id, p.name, per, 0), hl = id === it.c.id && per === it.per ? " hl" : "";
-        return `<td class="v${hl}">${b ? `<b class="bn">+${b.amt}</b><small>${esc(b.card.replace("卡", ""))}</small>` : "0"}</td>`;
+        return `<td class="v${hl}">${b ? `<b class="bn">+${b.amt}</b>` : "0"}</td>`;
       }).join("");
       return `<tr><td>${short(id)}</td>${cells}</tr>`;
     }).join("");
-    return `<div class="xinfo">${head}</div><div class="card plan-card"><h3>${esc(it.p.name)} 攜碼加碼</h3><table class="rt num xt"><thead><tr><th></th>${PERIODS.map((p) => `<th>${p} 期</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table><p class="hint" style="text-align:left;margin:6px 0 0">新辦都沒有加碼；中華沒有卡片加碼</p></div>`;
+    return `<div class="xinfo">${head}</div><div class="card plan-card"><h3>${esc(it.p.name)} 攜碼加碼</h3><table class="rt num xt"><thead><tr><th></th>${PERIODS.map((p) => `<th>${p} 期</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table><p class="hint" style="text-align:left;margin:6px 0 0">新辦都沒有加碼；中華沒有加碼</p></div>`;
   }
   const rows = ["twm", "fet", "cht"].map((id) => {
     const cp = CALC_OF(id), p = cp && cp.plans.find((x) => x.name === it.p.name), a = (p && p.adj) || {};
@@ -1230,8 +1232,8 @@ function gradeRow() {
   }
   if (document.activeElement) document.activeElement.blur();
   $("#rowSubmit").classList.add("hidden");
-  const rb = CP_CARS.flatMap((id) => [[1, "新辦"], [0, "攜碼"]].map(([t, tn]) => { const b = bonusOf(id, r.name, r.per, t); return b ? `${CA_SHORT[id]}${tn} 上 <b>${esc(b.card)}</b> <b class="bn">+${b.amt}</b>` : ""; })).filter(Boolean);
-  $("#reveal").innerHTML = `${rb.length ? `<div class="xinfo">🎁 這一列有卡片加碼：${rb.join("；")}</div>` : ""}<div class="verdict ${ok === ins.length ? "ok" : "ng"}">${ok === ins.length ? "✓ 這一列全對！" : `答對 ${ok}／${ins.length} 格，紅色格子下面是正確答案`}</div>
+  const rb = CP_CARS.flatMap((id) => [[1, "新辦"], [0, "攜碼"]].map(([t, tn]) => { const b = bonusOf(id, r.name, r.per, t); return b ? `${CA_SHORT[id]}${tn} <b class="bn">+${b.amt}</b>` : ""; })).filter(Boolean);
+  $("#reveal").innerHTML = `${rb.length ? `<div class="xinfo">🎁 這一列有加碼：${rb.join("；")}</div>` : ""}<div class="verdict ${ok === ins.length ? "ok" : "ng"}">${ok === ins.length ? "✓ 這一列全對！" : `答對 ${ok}／${ins.length} 格，紅色格子下面是正確答案`}</div>
     ${ok < ins.length && !retry ? `<div class="hint" style="text-align:left;margin:0 2px 10px">這一列${s.inf ? "過幾列" : "最後"}會再考一次</div>` : ""}
     ${s.inf ? `<button class="btn ghost inf-end" id="infEnd">⏹ 結束無限模式，看結果</button>` : ""}`;
   if (s.inf) { $("#qCount").textContent = `∞ 第 ${s.i + 1} 列・對 ${s.ok}／${s.cells} 格`; $("#progBar").style.width = `${s.cells ? (s.ok / s.cells) * 100 : 0}%`; $("#infEnd").onclick = endInf; }
@@ -1500,7 +1502,7 @@ function calcResult(c, p) {
   if (!p) return `<div class="card empty" style="padding:20px">點選上方資費，就會顯示佣金與注意事項</div>`;
   const ty = calc.ty, per = calc.per, o = calc.opt || {};
   const head = `<div class="res-head"><span class="carrier" style="--cc:${esc(c.color)}">${esc(c.name)}</span><b>${esc(p.name)}</b><span class="tag">${per} 期</span><span class="tag">${CT[ty]}</span></div>`;
-  const rules = ((c.rules || {})[ty === "rt" ? "rt" : ty === "fx" ? "fixed" : "aqnp"] || []);
+  const rules = ((c.rules || {})[ty === "rt" ? "rt" : ty === "fx" ? "fixed" : "aqnp"] || []).map(noCard).filter(Boolean);
   const notesBox = (extra) => {
     const all = extra.concat(rules);
     return all.length ? `<div class="card notes"><p class="sec-title">注意事項</p><ul>${all.map((x) => `<li>${x}</li>`).join("")}</ul></div>` : "";
@@ -1518,7 +1520,7 @@ function calcResult(c, p) {
     const adjInfo = p.adj ? adjInfoLines(p.adj) : [];
     return `<div class="card res-card">${head}<div class="res-status">${esc(p.status || "不開放")}</div>
       ${adjInfo.length ? `<p class="sec-title" style="margin-top:12px">表上加減項</p>${adjInfo.map((l) => `<div class="res-line"><span>${l[0]}</span><b class="num">${l[1]}</b></div>`).join("")}` : ""}</div>
-      ${notesBox(p.note ? [esc(p.note)] : [])}`;
+      ${notesBox(p.note && noCard(p.note) ? [esc(noCard(p.note))] : [])}`;
   }
   const base = cVal(p, ty, per);
   const lines = [];
@@ -1529,10 +1531,11 @@ function calcResult(c, p) {
   let cardHtml = "";
   if (cd) {
     const [card, bonus, note] = cd;
-    cardHtml = `<div class="res-line"><span>上線卡片</span><b>${esc(card)}${note ? `<small class="cnote">${esc(note)}</small>` : ""}</b></div>`;
-    if (bonus) { lines.push([`${esc(card)}加碼`, bonus, true]); total += bonus; }
+    // 卡別不顯示（使用者要求全部拿掉），只留加碼金額和備註（取消加碼、門市上線等）
+    if (note && noCard(note)) cardHtml = `<div class="res-line"><span>備註</span><b><small class="cnote">${esc(noCard(note))}</small></b></div>`;
+    if (bonus) { lines.push(["加碼", bonus, true]); total += bonus; }
   }
-  if (p.note) extraNotes.push(esc(p.note));
+  if (p.note && noCard(p.note)) extraNotes.push(esc(noCard(p.note)));
   // 加減項
   const pr = priceOf(p.name), adj = p.adj || {};
   const toggles = [];
