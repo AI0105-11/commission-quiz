@@ -124,6 +124,33 @@ details.plans summary::-webkit-details-marker{display:none}
 .tag{font-size:17px;font-weight:700;padding:6px 14px;border-radius:10px;background:var(--surface2)}
 .tag.t0{background:#e3edff;color:#1d4fa3}
 .tag.xtag{background:#fff1cc;color:#8a5a00}
+.pg-card h3{margin:0 0 8px;font-size:16px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.pg-card h3 small{font-size:11px;color:var(--muted);font-weight:500}
+.pgt{width:100%;border-collapse:collapse;table-layout:fixed}
+.pgt th,.pgt td{border:1px solid #d1d1d6;padding:0;vertical-align:middle;text-align:center}
+.pgt th.pg-h{color:#fff;font-size:16px;font-weight:900;height:32px}
+.pgt th.pg-per,.pgt th.pg-ty{background:#f5f5f7}
+.pgt .pg-per{width:44px}.pgt .pg-ty{width:38px}
+.pgt td.pg-per b{display:block;font-size:15px;line-height:1.1}.pgt td.pg-per small{font-size:9px;color:var(--muted)}
+.pg-l{height:27px;display:flex;align-items:center;justify-content:center;gap:3px;font-size:13px;border-bottom:1px solid #fff}
+.pg-l:last-child{border-bottom:0}
+.pg-l.ty1{background:#e4f5ea}.pg-l.ty0{background:#e3edff}.pg-l.ty2{background:#f3e8fc}
+td.pg-ty .pg-l{font-size:11px;font-weight:700}
+td.pg-ty .ty1{color:#1c7a47}td.pg-ty .ty0{color:#1d4fa3}td.pg-ty .ty2{color:#7a3aa8}
+.pg-l b{font-weight:600}
+.pg-l em{font-style:normal;font-size:10px;font-weight:800;color:#d10f0f}
+.pg-l.x{color:#b0b0b5;font-size:11px}
+.pg-l.top b,.pg-key .top b{background:#ffd84d;padding:0 3px;border-radius:3px;font-weight:900}
+.pg-l.same2 b,.pg-key .same2 b{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:2px}
+.pg-l.same3 b{color:#8e8e93}
+.pg-l.hl{outline:2.5px solid #C4090F;outline-offset:-2.5px;border-radius:4px}
+td.pg-none,.pg-key .none{background:repeating-linear-gradient(45deg,#ececef 0,#ececef 5px,#fff 5px,#fff 10px)}
+tr.pg-adj td{background:#fff8e6;font-size:11px;line-height:1.35;padding:4px 2px}
+tr.pg-adj td:first-child{font-weight:800;color:#8a5a00;background:#fff1cc}
+.pg-key{display:flex;flex-wrap:wrap;gap:6px 10px;margin-top:8px;font-size:11px;color:var(--muted)}
+.pg-key .k{display:inline-flex;align-items:center;gap:3px}
+.pg-key .k em{font-style:normal;font-weight:800;color:#d10f0f}
+.pg-key .none{padding:0 6px;border-radius:3px;color:#555}
 .xinfo{background:#fff8e6;border:1px solid #f3d99a;border-radius:10px;padding:9px 12px;margin:0 0 10px;font-size:14px;line-height:1.5}
 .bn{color:#d10f0f;font-weight:800}
 .pos{color:#1c7a47;font-weight:800}.neg{color:#c4090f;font-weight:800}
@@ -987,6 +1014,37 @@ function renderQuestion(keep) {
     });
   }
 }
+/* ---------- 答題後的方案總表（跟列印版同排法）：欄＝台｜遠｜中，每格由上到下 新辦／攜碼／續約 ----------
+   黃底＝同類型三家最高、底線＝跟別家一樣、灰字＝三家都一樣、斜線＝沒有、紅字＝攜碼加碼；hl 框出這題（或整列） */
+function planGrid(name, hl) {
+  const pers = PERIODS.filter((per) => CP_CARS.some((id) => CP_TYPES.some(([t]) => BYKEY[`${id}|${name}|${per}|${t}`])));
+  if (!pers.length) return "";
+  const cell = (id, per) => {
+    if (!CP_TYPES.some(([t]) => BYKEY[`${id}|${name}|${per}|${t}`])) return `<td class="pg-none"></td>`;
+    return `<td class="pg-c">${CP_TYPES.map(([t]) => {
+      const x = BYKEY[`${id}|${name}|${per}|${t}`];
+      const cls = `pg-l ty${t}${hl && hl.per === per && (hl.row || (hl.id === id && (hl.t == null || hl.t === t))) ? " hl" : ""}`;
+      if (!x) return `<div class="${cls} x">✕</div>`;
+      const others = CP_CARS.filter((o) => o !== id).map((o) => BYKEY[`${o}|${name}|${per}|${t}`]).filter(Boolean).map((o) => o.ans);
+      const all = others.concat(x.ans), same = others.filter((v) => v === x.ans).length;
+      const mk = (all.length > 1 && x.ans === Math.max(...all) && all.filter((v) => v === x.ans).length < all.length ? " top" : "") + (same === 2 ? " same3" : same === 1 ? " same2" : "");
+      const b = t !== 2 ? bonusOf(id, name, per, t) : null;
+      return `<div class="${cls}${mk}"><b>${x.ans}</b>${b ? `<em>+${b.amt}</em>` : ""}</div>`;
+    }).join("")}</td>`;
+  };
+  const adj = (id) => {
+    const cp = CALC_OF(id), pp = cp && cp.plans.find((x) => x.name === name), a = (pp && pp.adj) || {};
+    const ks = Object.keys(ADJ_LABEL).filter((k) => a[k] != null);
+    return ks.length ? ks.map((k) => `${ADJ_LABEL[k][1].replace("通轉手扣佣", "通轉手").replace("IP18 一搭一", "IP18")} <b class="${a[k] >= 0 ? "pos" : "neg"}">${a[k] >= 0 ? "+" : "−"}${Math.abs(a[k])}</b>`).join("<br>") : `<span class="nil">—</span>`;
+  };
+  const tier = (per) => { const x = CP_CARS.map((id) => CP_TYPES.map(([t]) => BYKEY[`${id}|${name}|${per}|${t}`]).find(Boolean)).find(Boolean); return x ? LEVEL_NAME[x.lv] : ""; };
+  return `<div class="card pg-card"><h3>📍 ${esc(name)} 方案總表<small>欄位 台｜遠｜中・框起來的是${hl && hl.row ? "這一列" : "這題"}</small></h3>
+    <table class="pgt num"><thead><tr><th class="pg-per">期數</th><th class="pg-ty"></th>${CP_CARS.map((id) => `<th class="pg-h" style="background:var(--${id})">${CA_SHORT[id].slice(0, 1)}</th>`).join("")}</tr></thead><tbody>
+    ${pers.map((per) => `<tr><td class="pg-per"><b>${per}</b><small>${tier(per)}</small></td><td class="pg-ty">${CP_TYPES.map(([t, tn]) => `<div class="pg-l ty${t}">${tn}</div>`).join("")}</td>${CP_CARS.map((id) => cell(id, per)).join("")}</tr>`).join("")}
+    <tr class="pg-adj"><td colspan="2">續約加減</td>${CP_CARS.map((id) => `<td>${adj(id)}</td>`).join("")}</tr>
+    </tbody></table>
+    <div class="pg-key"><span class="k top"><b>黃底</b>三家最高</span><span class="k same2"><b>底線</b>跟別家一樣</span><span class="k"><em>+700</em>攜碼加碼</span><span class="k none">斜線＝沒有</span></div></div>`;
+}
 function rateTable(c, p, hl) {
   let h = `<table class="rt num"><thead><tr><th>期數</th>${TYPES.map((t) => `<th>${t}</th>`).join("")}</tr></thead><tbody>`;
   for (const per of PERIODS) {
@@ -1109,10 +1167,7 @@ function answer(value, chosenIdx) {
     ${it.trap.length ? `<div class="trap"><b>⚠ 陷阱格</b>${it.trap.map((m) => `<div>${esc(m)}</div>`).join("")}</div>` : ""}
     ${(() => { const n = commonNotes(it); return n.length ? `<div class="common"><span class="ct">💡 共通點</span><ul>${n.map((x) => `<li>${x}</li>`).join("")}</ul></div>` : ""; })()}
     ${requeued ? `<div class="hint" style="text-align:left;margin:0 2px 10px">這題稍後會再考一次</div>` : ""}
-    <div class="card plan-card"><h3><span class="carrier" style="--cc:${esc(it.c.color)}">${esc(it.c.name)}</span> ${esc(it.p.name)}</h3>${rateTable(it.c, it.p, it)}</div>
-    <details class="card posmap" open><summary>📍 這題在「${TYPES[it.t]}總表」的位置</summary>
-      <div class="stack-key">每格由上到下：<span class="l-cht">中華</span>／<span class="l-twm">台哥大</span>／<span class="l-fet">遠傳</span>；框起來的是這題</div>
-      ${commGrid(it.t, { hl: it })}</details>
+    ${planGrid(it.p.name, { id: it.c.id, per: it.per, t: it.t })}
     ${s.inf ? `<button class="btn ghost inf-end" id="infEnd">⏹ 結束無限模式，看結果</button>` : ""}`;
   if (s.inf) { const d = s.firstOk + s.firstWrong.length; $("#qCount").textContent = `∞ 答對 ${s.firstOk}／${d}・連對 ${s.streak}`; $("#progBar").style.width = `${d ? (s.firstOk / d) * 100 : 0}%`; $("#infEnd").onclick = endInf; }
   else $("#progBar").style.width = `${progress(1)}%`;
@@ -1235,6 +1290,7 @@ function gradeRow() {
   const rb = CP_CARS.flatMap((id) => [[1, "新辦"], [0, "攜碼"]].map(([t, tn]) => { const b = bonusOf(id, r.name, r.per, t); return b ? `${CA_SHORT[id]}${tn} <b class="bn">+${b.amt}</b>` : ""; })).filter(Boolean);
   $("#reveal").innerHTML = `${rb.length ? `<div class="xinfo">🎁 這一列有加碼：${rb.join("；")}</div>` : ""}<div class="verdict ${ok === ins.length ? "ok" : "ng"}">${ok === ins.length ? "✓ 這一列全對！" : `答對 ${ok}／${ins.length} 格，紅色格子下面是正確答案`}</div>
     ${ok < ins.length && !retry ? `<div class="hint" style="text-align:left;margin:0 2px 10px">這一列${s.inf ? "過幾列" : "最後"}會再考一次</div>` : ""}
+    ${planGrid(r.name, { per: r.per, row: true })}
     ${s.inf ? `<button class="btn ghost inf-end" id="infEnd">⏹ 結束無限模式，看結果</button>` : ""}`;
   if (s.inf) { $("#qCount").textContent = `∞ 第 ${s.i + 1} 列・對 ${s.ok}／${s.cells} 格`; $("#progBar").style.width = `${s.cells ? (s.ok / s.cells) * 100 : 0}%`; $("#infEnd").onclick = endInf; }
   else $("#progBar").style.width = `${((s.i + 1) / s.list.length) * 100}%`;
